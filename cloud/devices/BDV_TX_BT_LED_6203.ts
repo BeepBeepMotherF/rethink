@@ -4,6 +4,7 @@ import { type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import AABBDevice from './aabb_device'
+import { Enum } from '@/util/enum'
 import { STATES_UP, DRY_LEVELS, TEMPERATURES, ERRORS_UP } from './dryer_common'
 
 // LG electric dryer, matched on modelId "BDV_TX_BT_LED_6203" (thinq2 deviceType 202, RTL8720cm module).
@@ -14,9 +15,9 @@ import { STATES_UP, DRY_LEVELS, TEMPERATURES, ERRORS_UP } from './dryer_common'
 // where the heat-pump model has Eco Hybrid: rec[3] carries the temperature in modelJson's codes, and
 // rec[2] stays 0.
 //
-// rec[1] (dry level) and rec[3] (temperature) were identified on a Normal cycle run with its modelJson
-// defaults, DRYLEVEL_IRON (3) and TEMP_MEDIUMHIGH (4). Course codes are left out: modelJson carries no
-// numeric table for them, and only Normal (7, as on BDH_D30007_US) has been seen so far.
+// rec[1] (dry level), rec[3] (temperature) and rec[5] (course) were identified by turning the dial
+// through the cycles: each selection loaded that course's modelJson default dry level and temperature
+// into rec[1] and rec[3].
 
 const STATUS_REQUEST = 'F0ED112101000000180411120000'
 
@@ -25,6 +26,7 @@ const RECORD_LEN = 42
 
 const DRY_LEVEL_OFFSET = 1
 const TEMP_OFFSET = 3
+const COURSE_OFFSET = 5
 // big-endian minute counts, as on BDH_D30007_US
 const REMAIN_TIME_OFFSET = 9
 const INITIAL_TIME_OFFSET = 11
@@ -34,6 +36,21 @@ const ERROR_OFFSET = 15
 const SPENT_POWER_OFFSET = 17
 
 const STATE_POWEROFF = 0
+
+// Course codes, each read off the panel's dial. modelJson names the courses but carries no codes for
+// them, and two differ from BDH_D30007_US (Perm Press is 5 there, Heavy Duty 17). Time Dry and Air Dry
+// have not been seen yet.
+const COURSE = Enum.of({
+    Bedding: 4,
+    Normal: 7,
+    'Quick Dry': 9,
+    Delicates: 10,
+    'Perm Press': 26,
+    'Heavy Duty': 29,
+    'AI Dry': 44,
+    // a cycle pushed from the app; which one is not in rec[5]
+    'Downloaded cycle': 255,
+})
 
 export default class Device extends AABBDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
@@ -77,6 +94,15 @@ export default class Device extends AABBDevice {
                         device_class: 'enum',
                         entity_category: 'diagnostic',
                         options: ERRORS_UP.options,
+                    },
+                    course: {
+                        platform: 'sensor',
+                        unique_id: '$deviceid-course',
+                        state_topic: '$this/course',
+                        name: 'Course',
+                        icon: 'mdi:pin-outline',
+                        device_class: 'enum',
+                        options: COURSE.options,
                     },
                     remaining_time: {
                         platform: 'sensor',
@@ -148,6 +174,7 @@ export default class Device extends AABBDevice {
         const error = rec[ERROR_OFFSET]
         this.publishProperty('error_message', ERRORS_UP.map(error)) // publish message before set error state
         this.publishProperty('error', error ? 'ON' : 'OFF')
+        this.publishProperty('course', COURSE.map(rec[COURSE_OFFSET]))
         this.publishProperty('remaining_time', isOff ? 0 : rec.readUInt16BE(REMAIN_TIME_OFFSET))
         this.publishProperty('initial_time', isOff ? 0 : rec.readUInt16BE(INITIAL_TIME_OFFSET))
         this.publishProperty('energy', rec.readUInt16BE(SPENT_POWER_OFFSET))
