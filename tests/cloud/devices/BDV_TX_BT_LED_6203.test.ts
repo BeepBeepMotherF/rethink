@@ -21,6 +21,16 @@ const DRYING_20_TO_17 = buf(
     'AAFF300A00660061D2000100EC0054000300040007000000001400290701000200550F07000082000000800700000000000000000000000000000300040007000000001100290701000200550F07000082000000800700000000000000000000000000BDB7BB',
 )
 
+// Cooling -> End as the last minute runs out, finishing at 165 Wh
+const COOLING_TO_END = buf(
+    'AAFF300A0066006245000100EC0054000300040007000000000100290807000500960F07000082000000800700000000000000000000000000000300040007000000000100290408000700A50F07000082200000800700000000000000000000000000CBA3BB',
+)
+
+// single-record snapshot after power-off: the settings clear, the cycle's energy stays
+const OFF_SNAPSHOT = buf(
+    'AAFF300A003C00624F000100EB002A000000000000000000000100000004000200A50F00000082200000000700000000000000000000000000DF5CBB',
+)
+
 function feed(...frames: Buffer[]) {
     const ha = new MockHAConnection()
     const thinq = new MockThinq2Device(DEVICE_ID, META)
@@ -48,6 +58,25 @@ describe('BDV_TX_BT_LED_6203', () => {
         assert.equal(p.remaining_time, 17)
         assert.equal(p.initial_time, 41)
         assert.equal(p.energy, 85)
+    })
+
+    test('reports the end of the cycle', () => {
+        const p = feed(COOLING_TO_END)
+        assert.equal(p.power, 'ON')
+        assert.equal(p.status, 'End')
+        assert.equal(p.remaining_time, 1)
+        assert.equal(p.energy, 165)
+    })
+
+    test('decodes the power-off snapshot and clears the stale times', () => {
+        const p = feed(OFF_SNAPSHOT)
+        assert.equal(p.power, 'OFF')
+        assert.equal(p.status, 'Off')
+        assert.equal(p.remaining_time, 0)
+        assert.equal(p.initial_time, 0)
+        assert.equal(p.energy, 165)
+        assert.equal(p.dry_level, 'Not selected')
+        assert.equal(p.temp, 'Not selected')
     })
 
     test('ignores the washer-sized records of the same envelope', () => {
