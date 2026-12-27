@@ -49,6 +49,14 @@ jobs:
                   username: ${{ github.actor }}
                   password: ${{ secrets.GITHUB_TOKEN }}
 
+            # A per-commit tag, so the Home Assistant app's version can move with every build
+            # (Supervisor offers an update whenever that version string changes).
+            - name: Short commit id
+              id: short
+              env:
+                  HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+              run: echo "sha=${HEAD_SHA::7}" >> "$GITHUB_OUTPUT"
+
             - name: Docker metadata
               id: meta
               uses: docker/metadata-action@v5
@@ -56,6 +64,7 @@ jobs:
                   images: ghcr.io/${{ github.repository }}
                   tags: |
                       type=raw,value=dev,enable=${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'master' }}
+                      type=raw,value=sha-${{ steps.short.outputs.sha }},enable=${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'master' }}
                       type=semver,pattern={{version}}
                       type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}
 
